@@ -22,7 +22,7 @@ DeepSeek-V4.1-Flash 在 Atlas 800 A3 上的四种形态：单机 1 台 16 卡、
 | `single/` | 1 台，16 卡 | DP4 × TP4 | POC、功能验证、小并发 |
 | `pd-1p1d/` | 2 台，32 卡 | P: DP4 × TP4 + D: DP16 | 现场只有两台，或先做小规模 PD 验证 |
 | `pd-2p2d/` | 4 台，64 卡 | P: DP8 × TP4 + D: DP32 | 常规交付：长 prompt、高并发 |
-| `pd-3p2d/` | 5 台，80 卡 | P: DP12 × TP4 + D: DP32 | P 侧吃紧、要走 A3 rank 组网 + Mooncake KV 传输 |
+| `pd-3p2d/` | 5 台，80 卡 | P: DP12 × TP4 + D: DP32 | P 侧吃紧；**RoCE 组网（非灵衢）** + rank 组网 + Mooncake KV 传输 |
 
 建议先单机跑通再上 PD。单机能跑说明权重、镜像、CANN 三者匹配，PD 无非多引入网络和 KV 传输两个变量，出问题范围小得多。
 
@@ -208,6 +208,27 @@ PROXY_NODE="192.168.0.11"
 ```
 
 启动：两台 Decode 先，再三台 Prefill，最后在 P1 起代理。就绪条数 Decode 32 条、Prefill 12 条。
+
+#### 组网：这套 3P2D 固定走 RoCE，不是灵衢
+
+A3 机器上两种互联都可能出现：灵衢（超节点互联）和 RoCE（无损以太）。**这个目录固定用后者**，靠启动环境里一行写死：
+
+```bash
+export ASCEND_GLOBAL_RESOURCE_CONFIG='{"comm_resource_config.protocol_desc":["roce:device"]}'
+```
+
+它把通信资源显式描述成 `roce:device`，HCCL 就不会去走灵衢那条路。配合下面三个变量（跨机禁 HCCS、机内也走 RoCE、端口基址 52000），整套通信都在 RoCE 上。
+
+| | RoCE 组网（本目录） | 灵衢组网 |
+|---|---|---|
+| 通信资源 | 显式声明 `roce:device` | 不设这一行，走默认路径 |
+| 关键变量 | `ASCEND_GLOBAL_RESOURCE_CONFIG` + 三个 `HCCL_*` | 不设 |
+| 交换机侧 | 无损以太，PFC 与 MTU 要和脚本约定对齐 | 灵衢交换网，按现场配 |
+| 防火墙 | `52000-52999` 整段放开 | 按灵衢的要求 |
+
+为什么写死而不是靠自适应：两种交换网并存时，自适应挑哪条不可控，出事时连"到底走了哪条"都说不清。写死之后，日志、防火墙规则、压测口径都是同一条线。
+
+要换成灵衢，删掉 `run_p.sh` / `run_d.sh` 里这一行，同时去掉三个 `HCCL_*` 变量，并与交换侧确认；**不要一边留着一半**，半套配置比不配更难查。
 
 #### rank 组网（A3 走 RoCE）
 

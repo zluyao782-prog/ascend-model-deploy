@@ -28,7 +28,8 @@ ascend-model-deploy/
         ├── single/   config.env  serve.sh  start.sh  check.sh  stop.sh
         ├── pd-1p1d/  config.env  start.sh  run_p.sh  run_d.sh  check.sh  stop.sh
         ├── pd-2p2d/  config.env  start.sh  run_p.sh  run_d.sh  check.sh  stop.sh
-        └── pd-3p2d/  config.env  start.sh  run_p.sh  run_d.sh  stop.sh   # 精简版，只有四个脚本
+        └── pd-3p2d/  config.env  start.sh  run_p.sh  run_d.sh  stop.sh
+                       ^ 精简版（四个脚本）；**RoCE 组网，不是灵衢**
 ```
 
 每个形态目录里还有一张 `README.md` 现场速查卡——改哪几项、怎么起、怎么验、防火墙放哪些端口。整包拷到现场时照着那张走就行，不用回头翻上级目录。
@@ -97,7 +98,7 @@ bash start.sh proxy       # 还在 Prefill 那台，等后端全绿
 bash check.sh
 ```
 
-PD 分离还有 4 台 `pd-2p2d` 和 5 台 `pd-3p2d`：命令一样，只是每侧多起几台（D1→D2、P1→P2→P3）。3P2D 多一份 rank 组网配置，还多一个 `start.sh master`（Mooncake master），并且**砍掉了体检脚本**——只有 `start.sh` / `run_p.sh` / `run_d.sh` / `stop.sh`，验证命令写在它自己的 README 里。
+PD 分离还有 4 台 `pd-2p2d` 和 5 台 `pd-3p2d`：命令一样，只是每侧多起几台（D1→D2、P1→P2→P3）。3P2D 多一份 rank 组网配置，还多一个 `start.sh master`（Mooncake master）。**它固定走 RoCE 组网**（`ASCEND_GLOBAL_RESOURCE_CONFIG` 写死 `roce:device`，见模型 README 的「组网：RoCE 还是灵衢」），并且**砍掉了体检脚本**——只有 `start.sh` / `run_p.sh` / `run_d.sh` / `stop.sh`，验证命令写在它自己的 README 里。
 
 顺序别颠倒。Decode 没起来就起 Prefill，Prefill 会挂在 KV 连接上，现象是卡住、不报错，很容易误判成权重加载慢。代理也一样，后端没全绿就起，客户端只会等到超时——代理自己的 `/healthcheck` 返回 200 只说明注册了几个实例，不代表能用。
 

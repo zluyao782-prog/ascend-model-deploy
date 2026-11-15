@@ -19,6 +19,9 @@ RANK=$4
 
 # ---------------------------------------------------------------- 通信环境
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
+# 组网固定走 RoCE，不用灵衢：把通信资源显式描述成 roce:device。
+# 现场两种交换网并存时不要靠自适应，写死之后日志、防火墙、压测口径都是一条线。
+export ASCEND_GLOBAL_RESOURCE_CONFIG='{"comm_resource_config.protocol_desc":["roce:device"]}'
 export ASCEND_RT_VISIBLE_DEVICES="$1"
 export HCCL_IF_IP="${HCCL_IF_IP:-127.0.0.1}"
 export HCCL_SOCKET_IFNAME="$NIC_NAME"
