@@ -1,6 +1,6 @@
 ---
 name: ascend-deploy-pd
-description: 在多台 Atlas 800 上做 vLLM Ascend 的 Prefill/Decode 分离部署（pd-NpMd 形态），含拓扑设计、rank 推导、启动顺序、代理端点校验与四层验证。当需要跨节点拆分 P/D、排查 KV 传输、或把单机拓扑升级为组网拓扑时使用。触发词：PD 分离、P/D 拆分、pd-1p1d、pd-2p2d、pd-3p2d、双机部署、3P2D、rank 组网、HCCL_INTER_HCCS_DISABLE、Mooncake KV 传输、启动顺序、代理端点、KV 传输、dp-rank。
+description: 在多台 Atlas 800 上做 vLLM Ascend 的 Prefill/Decode 分离部署（pd-NpMd 形态），含拓扑设计、rank 推导、启动顺序、代理端点校验与四层验证。当需要跨节点拆分 P/D、排查 KV 传输、或把单机拓扑升级为组网拓扑时使用。触发词：PD 分离、P/D 拆分、pd-1p1d、pd-2p2d、pd-3p2d-roce、双机部署、3P2D、rank 组网、HCCL_INTER_HCCS_DISABLE、Mooncake KV 传输、启动顺序、代理端点、KV 传输、dp-rank。
 ---
 
 # PD 分离部署（`pd-<P>p<D>/` 形态）
@@ -18,7 +18,7 @@ Prefill 吃算力、Decode 吃显存带宽，拆开各自扩缩。代价是多�
 ## 现场只有一条命令（每台按角色执行）
 
 ```bash
-cd <版本>/<模型>/pd-2p2d    # 两台用 pd-1p1d、五台用 pd-3p2d，命令一样
+cd <版本>/<模型>/pd-2p2d    # 两台用 pd-1p1d、五台用 pd-3p2d-roce，命令一样
 vim config.env          # 每台用同一份
 
 bash start.sh master    # 只有 3P2D 要：Mooncake master，一台就够

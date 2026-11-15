@@ -22,7 +22,7 @@ DeepSeek-V4.1-Flash 在 Atlas 800 A3 上的四种形态：单机 1 台 16 卡、
 | `single/` | 1 台，16 卡 | DP4 × TP4 | POC、功能验证、小并发 |
 | `pd-1p1d/` | 2 台，32 卡 | P: DP4 × TP4 + D: DP16 | 现场只有两台，或先做小规模 PD 验证 |
 | `pd-2p2d/` | 4 台，64 卡 | P: DP8 × TP4 + D: DP32 | 常规交付：长 prompt、高并发 |
-| `pd-3p2d/` | 5 台，80 卡 | P: DP12 × TP4 + D: DP32 | P 侧吃紧；**RoCE 组网（非灵衢）** + rank 组网 + Mooncake KV 传输 |
+| `pd-3p2d-roce/` | 5 台，80 卡 | P: DP12 × TP4 + D: DP32 | P 侧吃紧；**RoCE 组网（非灵衢）** + rank 组网 + Mooncake KV 传输 |
 
 建议先单机跑通再上 PD。单机能跑说明权重、镜像、CANN 三者匹配，PD 无非多引入网络和 KV 传输两个变量，出问题范围小得多。
 
@@ -187,7 +187,7 @@ Prefill 那台会同时有 `dsv41-1p1d-prefill` 和 `dsv41-1p1d-proxy` 两个容
 
 两台之间的防火墙放开 `7100-7115`、`12321`、`30000-30003`、`30100-30115` 就行，比四台少了 D2 那一段。上下文仍然按 1M 配，但 Decode 只有 16 个引擎，并发能撑住的量是 2P2D 的一半；如果压测时显存吃紧，先把 `MAX_MODEL_LEN` 降到 524288。
 
-### 五台 3P2D（`pd-3p2d/`）
+### 五台 3P2D（`pd-3p2d-roce/`）
 
 P 侧多一台就是 3P2D：三台 Prefill、两台 Decode，共 80 卡。
 
@@ -266,7 +266,7 @@ docker inspect dsv41-3p2d-decode --format '{{range .Config.Env}}{{println .}}{{e
 - `MooncakeHybridConnector`：P 算好的 KV 传到 D，PD 分离必需；
 - `AscendStoreConnector`：把 KV 写进 / 读出 Mooncake 共享池，跨请求复用前缀。
 
-两个一起用时套在 `MultiConnector` 下，默认是开的。hybrid 结构（V4 系列）只能用 `fail` 策略，`use_layerwise` 先关着，风险和验证办法写在 `pd-3p2d/README.md`。
+两个一起用时套在 `MultiConnector` 下，默认是开的。hybrid 结构（V4 系列）只能用 `fail` 策略，`use_layerwise` 先关着，风险和验证办法写在 `pd-3p2d-roce/README.md`。
 
 传输这一层要三样东西：一个跑着的 `mooncake_master`、每台一份 `mooncake.json`、以及指向它的 `MOONCAKE_CONFIG_PATH`。脚本把中间那步接了：
 
@@ -380,7 +380,7 @@ connector 的拓扑两侧必须一模一样，否则连接器初始化就失败�
 
 如果照着旧文档把 PCP 设成 4，表现是 `npu-smi` 上每台只有 4 张卡有显存占用——不报错，但一半卡在闲置。看到这个先查 `PREFILL_TP`。
 
-**`unrecognized arguments: --no-swa-bounded-replay`。** 模板里的 vllm 参数是按较新的镜像写的，老版本的 vllm 不认 SWA 重放这两个开关，已经在 `run_p.sh` / `run_d.sh` 里去掉并留了注释。**这类问题的正确解法不是一个个试**——每个都要等半小时启动。`single/`、`pd-1p1d/`、`pd-2p2d/` 里有 `check-flags.sh` 能一次列全；`pd-3p2d/` 是精简版没带，用 `docker run --rm $IMAGE vllm serve -h | grep -E "swa|pcp|engram|speculative"` 手查。
+**`unrecognized arguments: --no-swa-bounded-replay`。** 模板里的 vllm 参数是按较新的镜像写的，老版本的 vllm 不认 SWA 重放这两个开关，已经在 `run_p.sh` / `run_d.sh` 里去掉并留了注释。**这类问题的正确解法不是一个个试**——每个都要等半小时启动。`single/`、`pd-1p1d/`、`pd-2p2d/` 里有 `check-flags.sh` 能一次列全；`pd-3p2d-roce/` 是精简版没带，用 `docker run --rm $IMAGE vllm serve -h | grep -E "swa|pcp|engram|speculative"` 手查。
 
 **注册给传输引擎的内存把主机吃穿了。** `global_segment_size` 是按引擎给的，D 那台 16 个引擎，填 8GB 就是 128GB 一段。主机内存 OOM 的表现是进程凭空消失，`dmesg` 里能看到 `killed process`，没有 Python 栈。开之前先按「引擎数 ×（段 + 缓冲）」算一遍。
 
