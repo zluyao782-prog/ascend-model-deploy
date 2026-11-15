@@ -214,10 +214,17 @@ PROXY_NODE="192.168.0.11"
 A3 机器上两种互联都可能出现：灵衢（超节点互联）和 RoCE（无损以太）。**这个目录固定用后者**，靠启动环境里一行写死：
 
 ```bash
-export ASCEND_GLOBAL_RESOURCE_CONFIG='{"comm_resource_config.protocol_desc":["roce:device"]}'
+export ASCEND_GLOBAL_RESOURCE_CONFIG='{"comm_resource_config.protocol_desc":["roce:device"],"store":{"comm_resource_config.protocol_desc":["roce:device"]}}'
 ```
 
-它把通信资源显式描述成 `roce:device`，HCCL 就不会去走灵衢那条路。配合下面三个变量（跨机禁 HCCS、机内也走 RoCE、端口基址 52000），整套通信都在 RoCE 上。
+这个 JSON 分两段，**两段都要写**：
+
+| 段 | 管什么 | 不写会怎样 |
+|---|---|---|
+| 顶层 `comm_resource_config` | PD 的 KV 传输（`MooncakeHybridConnector`） | 传输按默认策略选链路，可能落到 HCCS |
+| `store` 段 | 池的读写流量（`AscendStoreConnector`） | 池走默认链路，和整体组网不一致 |
+
+配合下面三个 HCCL 变量（跨机禁 HCCS、机内也走 RoCE、端口基址 52000），整套通信都在 RoCE 上。注意这两个库是分开读的：`ASCEND_GLOBAL_RESOURCE_CONFIG` 给 HIXL/Mooncake，`HCCL_*` 给集合通信。**只设前者不设后者，HCCL 仍可能走 HCCS，两边端点对不上，建链会挂**——这是官方 issue 里踩过的。
 
 | | RoCE 组网（本目录） | 灵衢组网 |
 |---|---|---|

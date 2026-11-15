@@ -21,9 +21,11 @@ RANK=$4
 
 # ---------------------------------------------------------------- 通信环境
 unset http_proxy https_proxy HTTP_PROXY HTTPS_PROXY
-# 组网固定走 RoCE，不用灵衢：把通信资源显式描述成 roce:device。
-# 现场两种交换网并存时不要靠自适应，写死之后日志、防火墙、压测口径都是一条线。
-export ASCEND_GLOBAL_RESOURCE_CONFIG='{"comm_resource_config.protocol_desc":["roce:device"]}'
+# 组网固定走 RoCE，不用灵衢。两段都要写：
+#   顶层      → PD 的 KV 传输（MooncakeHybridConnector）
+#   store 段  → 池的读写流量（AscendStoreConnector）
+# 只写顶层的话，池那条会按默认策略选链路，和整体组网对不上。
+export ASCEND_GLOBAL_RESOURCE_CONFIG='{"comm_resource_config.protocol_desc":["roce:device"],"store":{"comm_resource_config.protocol_desc":["roce:device"]}}'
 export ASCEND_RT_VISIBLE_DEVICES="$1"
 export HCCL_IF_IP="${HCCL_IF_IP:-127.0.0.1}"
 export HCCL_SOCKET_IFNAME="$NIC_NAME"
