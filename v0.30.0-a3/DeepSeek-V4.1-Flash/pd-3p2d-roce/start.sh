@@ -33,7 +33,7 @@ PROXY="$IMAGE_DIR/load_balance_proxy_server_example.py"
 # =============================================================================
 docker image inspect "$IMAGE" >/dev/null 2>&1 || {
     echo "本机没有镜像：$IMAGE"
-    echo "先导入： docker load -i vllm-ascend-v0.30.0-a3-openeuler.tar"
+    echo "先导入： docker load -i vllm-ascend-v0.30.0-a3.tar"
     echo "本机已有的（tag 不一样就改 config.env 的 IMAGE）："
     docker images --format '    {{.Repository}}:{{.Tag}}' 2>/dev/null | grep vllm-ascend \
         || echo "    （没有 vllm-ascend 镜像）"
@@ -46,12 +46,22 @@ case "$ROLE" in
     *)      WANT="$LAUNCHER" ;;
 esac
 if [ -n "$WANT" ]; then
-    docker run --rm "$IMAGE" bash -c "test -f '$WANT'" 2>/dev/null || {
-        echo "镜像里没有 $WANT"
-        echo "找实际路径： docker run --rm $IMAGE find / -name $(basename "$WANT")"
-        echo "查到后填 config.env 的 IMAGE_DIR"
-        exit 1
-    }
+    # 换构建时 examples 目录会变（Ubuntu 在 disaggregated_prefill_v1、openEuler 在
+    # external_online_dp），找不到就去镜像里搜，搜到直接用
+    if ! docker run --rm "$IMAGE" bash -c "test -f '$WANT'" >/dev/null 2>&1; then
+        echo "配置的路径里没有 $WANT，去镜像里搜一遍…"
+        FOUND=$(docker run --rm "$IMAGE" bash -c "find / -name $(basename "$WANT") 2>/dev/null | head -1" || true)
+        [ -n "$FOUND" ] || {
+            echo "镜像里没有 $(basename "$WANT")：这个镜像可能不带 PD 示例。"
+            echo "确认镜像对不对： docker images | grep vllm-ascend"
+            exit 1
+        }
+        IMAGE_DIR=$(dirname "$FOUND")
+        LAUNCHER="$IMAGE_DIR/launch_online_dp.py"
+        PROXY="$IMAGE_DIR/load_balance_proxy_server_example.py"
+        echo "改用镜像里实际的路径：$IMAGE_DIR"
+        echo "（想固定下来就写进 config.env 的 IMAGE_DIR）"
+    fi
 fi
 
 # =============================================================================

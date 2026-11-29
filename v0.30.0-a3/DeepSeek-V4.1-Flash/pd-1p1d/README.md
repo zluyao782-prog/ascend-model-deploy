@@ -26,7 +26,7 @@ vim config.env
 
 拓扑参数（`*_DP_LOCAL` / `*_TP`）不用动，已经是 16 卡/台的配法：P 侧 `TP4 × DP4`，D 侧 `TP1 × DP16`。
 
-P 侧为什么是 TP4 不是 PCP4：这个镜像（openEuler 构建）没有 `--pcp-size`，PCP 用不了，只能靠 TP 占满 16 卡。`PREFILL_PCP` 保持 1，模板会整条参数不传。
+P 侧为什么是 TP4 不是 PCP4：TP4 是现场已经跑通的配法，换镜像时不连带动参数。Ubuntu 构建的 launcher 认 `--pcp-size`，官方示例是 `TP1 × PCP4 × DP4`，要切就改 `PREFILL_TP=1` / `PREFILL_PCP=4`，两侧一起重启。
 
 ## 起（顺序不能颠倒）
 

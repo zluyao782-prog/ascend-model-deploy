@@ -16,9 +16,9 @@ PROXY_NODE=""                          # 留空则用 P 组第一台
 
 PREFILL_DP_LOCAL=4      # 单台 P 起 4 个引擎
 DECODE_DP_LOCAL=16      # 单台 D 起 16 个引擎
-PREFILL_TP=4            # 这个镜像没有 PCP，P 侧靠 TP 占满 16 卡
+PREFILL_TP=4            # P 侧靠 TP 占满 16 卡（沿用跑通的配法）
 DECODE_TP=1
-PREFILL_PCP=1           # 仅官方构建支持 PCP；这个镜像恒为 1
+PREFILL_PCP=1           # 镜像支持 PCP，但默认不启用；切 TP1 + PCP4 才改
 
 PREFILL_BASE_PORT=7100
 DECODE_BASE_PORT=7100
@@ -43,20 +43,20 @@ PROXY_PORT=1999
 
 `launch_online_dp.py`（多机 DP 启动器）与 `load_balance_proxy_server_example.py`（代理）随镜像分发。抄进仓库就会随镜像版本漂移，所以 `start.sh` 直接执行镜像内的路径。
 
-本仓库用的 openEuler 构建在 `external_online_dp/`，quay.io 官方构建在 `disaggregated_prefill_v1/`——**按 tag 猜路径会撞墙**，所以路径做成了 `config.env` 的 `IMAGE_DIR`：
+本仓库用的 Ubuntu 构建在 `disaggregated_prefill_v1/`，openEuler 构建在 `external_online_dp/`——**按 tag 猜路径会撞墙**，所以路径做成了 `config.env` 的 `IMAGE_DIR`：
 
 ```
-/vllm-workspace/vllm-ascend/examples/external_online_dp/launch_online_dp.py
-/vllm-workspace/vllm-ascend/examples/external_online_dp/load_balance_proxy_server_example.py
+/vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1/launch_online_dp.py
+/vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1/load_balance_proxy_server_example.py
 ```
 
-`start.sh` 启动前会先 `docker run --rm "$IMAGE" test -f` 确认文件在。换镜像版本后路径变了，它会明确提示并给出查找命令：
+`start.sh` 启动前会先 `docker run --rm "$IMAGE" test -f` 确认文件在。路径不对时它不退出，而是去镜像里搜一遍：
 
 ```bash
 docker run --rm $IMAGE find / -name launch_online_dp.py
 ```
 
-确认后把目录填进 `config.env` 的 `IMAGE_DIR` 即可，不需要额外"提取脚本"的步骤，也不用改脚本。
+搜到就用搜到的目录启动，并把实际路径打出来。想固定下来就把目录填进 `config.env` 的 `IMAGE_DIR`，不需要额外"提取脚本"的步骤，也不用改脚本。
 
 ## 3. 启动顺序（不可颠倒）
 
@@ -138,7 +138,7 @@ bash check.sh        # 单机 / 1P1D / 2P2D 有；3P2D 精简版没有，用它 
 
 ```json
 {
-  "prefill": {"dp_size": 8,  "tp_size": 1},
+  "prefill": {"dp_size": 8,  "tp_size": 4},
   "decode":  {"dp_size": 32, "tp_size": 1}
 }
 ```
@@ -164,7 +164,7 @@ HCCL_IF_BASE_PORT=52000          # HCCL 通信端口基址
 只动 `config.env` 两处：
 
 1. `*_NODES` 节点列表（顺序即 rank 顺序）；
-2. `*_DP_LOCAL` 使其乘 `*_TP` 等于单台卡数（这个镜像 PCP 恒为 1）。
+2. `*_DP_LOCAL` 使其乘 `*_TP` 等于单台卡数（当前 PCP 不启用；启用 PCP 时是 `*_TP × *_PCP × *_DP_LOCAL`）。
 
 rank 推导、全局 DP、端点数都是算出来的，脚本不用改。
 

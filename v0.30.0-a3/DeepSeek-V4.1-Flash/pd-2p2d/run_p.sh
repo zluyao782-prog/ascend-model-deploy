@@ -13,20 +13,20 @@
 #
 # ⚠ 这是 Prefill 专用参数，不要抄到 Decode 用：PCP / MegaMoE / prefix-caching /
 #   eager / swa-bounded-replay 都是 P 侧独有，搬到 D 上会掉性能甚至起不来。
-# 注：SWA 重放（--swa-bounded-replay）这台镜像的 vllm 不支持，传了会
-# unrecognized arguments，先去掉。换到支持它的镜像版本时再加回来。
+# 注：SWA 重放（--swa-bounded-replay）模板里没启用。Ubuntu 构建的 vllm 认这两个开关，
+# 需要时再加；openEuler 构建会 unrecognized arguments。
 # =============================================================================
 set -u
 # 配置路径由 start.sh 用 -e AE_CONFIG 传进来；单独手跑时回落到 ../../config.env
 . "${AE_CONFIG:-$(dirname "$0")/../../config.env}"
 
 RANK=$4
-# PCP 优先用 launcher 传来的第 8 个参数；这个构建的 launcher 只传 7 个，回落到 config
+# PCP 用 launcher 传来的第 8 个参数（Ubuntu 构建传 8 个，openEuler 构建只传 7 个），
+# 缺了就回落到 config
 PCP="${8:-${PREFILL_PCP:-1}}"
 
-# 这个镜像的 vllm 也没有 --prefill-context-parallel-size（PCP 恒为 1），传了会
-# unrecognized arguments。PCP=1 时整条不传；换到支持 PCP 的官方构建、把
-# PREFILL_PCP 改成 4 时，这里会自动带上。
+# 当前 PREFILL_PCP=1，整条参数不传。官方构建支持 PCP：把 PREFILL_TP 改成 1、
+# PREFILL_PCP 改成 4，这里会自动带上 --prefill-context-parallel-size，脚本不用改。
 PCP_ARG=""
 [ "$PCP" != "1" ] && PCP_ARG="--prefill-context-parallel-size $PCP"
 

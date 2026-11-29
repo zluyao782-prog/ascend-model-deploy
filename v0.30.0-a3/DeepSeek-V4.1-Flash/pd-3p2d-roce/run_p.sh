@@ -2,7 +2,8 @@
 # =============================================================================
 # 单个 Prefill 引擎的启动命令
 #
-# 由镜像里的 launch_online_dp.py 调用，固定传 7 个位置参数（顺序不能改）：
+# 由镜像里的 launch_online_dp.py 调用，位置参数顺序不能改（Ubuntu 构建传 8 个，
+# 第 8 个是 PCP；openEuler 构建只传 7 个，P 侧靠 TP 占卡）：
 #   $1 本引擎用的卡号（ASCEND_RT_VISIBLE_DEVICES）   $2 端口
 #   $3 --data-parallel-size      $4 --data-parallel-rank
 #   $5 --data-parallel-address   $6 --data-parallel-rpc-port
@@ -12,7 +13,8 @@
 # 所以配置从上一级目录读。
 #
 # ⚠ P 侧独有的参数不要搬到 Decode：MegaMoE、prefix-caching、eager。
-# ⚠ 这个镜像没有 --prefill-context-parallel-size，P 侧靠 TP4 占卡，别加回来。
+# ⚠ 当前 P 侧靠 TP4 占卡，没启用 PCP；官方构建支持 PCP，要切 TP1 × PCP4 时再按
+#   launcher 的第 8 个参数传 --prefill-context-parallel-size。
 # =============================================================================
 set -u
 . "${AE_CONFIG:-$(dirname "$0")/../../config.env}"

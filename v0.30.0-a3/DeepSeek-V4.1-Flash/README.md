@@ -1,6 +1,6 @@
 # DeepSeek-V4.1-Flash 部署
 
-DeepSeek-V4.1-Flash 在 Atlas 800 A3 上的四种形态：单机 1 台 16 卡、1P1D 2 台、2P2D 4 台、3P2D 5 台。权重一样，镜像固定用 openEuler 构建，差别在拓扑、参数配比和节点数。
+DeepSeek-V4.1-Flash 在 Atlas 800 A3 上的四种形态：单机 1 台 16 卡、1P1D 2 台、2P2D 4 台、3P2D 5 台。权重一样，镜像固定用 Ubuntu（官方）构建，差别在拓扑、参数配比和节点数。
 
 ## 模型本身
 
@@ -10,7 +10,7 @@ DeepSeek-V4.1-Flash 在 Atlas 800 A3 上的四种形态：单机 1 台 16 卡、
 |---|---|
 | 权重 | `DeepSeek-V4.1-Flash-1017-w4a8` |
 | 下载 | <https://www.modelscope.cn/models/Eco-Tech/DeepSeek-V4.1-Flash-1017-w4a8> |
-| 镜像 | `quay.io/ascend/vllm-ascend:v0.30.0-a3-openeuler`（openEuler 构建） |
+| 镜像 | `quay.io/ascend/vllm-ascend:v0.30.0-a3`（Ubuntu 官方构建） |
 | 对外模型名 | `dsv41` |
 
 权重里有两块容易漏的：DSpark 的 draft 参数（投机解码用，缺了要么起不来，要么 `--speculative-config` 直接报错），和 INT8 Engram 表（24 个 head 在 16 卡上分不匀，必须走 cpu_offload 加 DP 共享内存，脚本里已经写死了）。
@@ -28,7 +28,7 @@ DeepSeek-V4.1-Flash 在 Atlas 800 A3 上的四种形态：单机 1 台 16 卡、
 
 四个 PD 目录是同一份东西的不同规模：**每台的引擎配比完全一样**（P 一台 4 引擎 × TP4，D 一台 16 引擎 × TP1），区别只是各几台。所以 `run_p.sh`、`run_d.sh` 在几套之间只差 rank 组网那几行，扩缩容只改 `config.env` 的节点列表和 `*_DP_LOCAL`。
 
-P 侧用 TP4 而不是 PCP4，是被镜像决定的：openEuler 构建的 launcher 没有 `--pcp-size`，vllm 也没有 `--prefill-context-parallel-size`，PCP 用不了。`TP4 × DP4` 同样占满 16 卡，只是长序列切成 4 份的方式从序列并行变成张量并行。
+P 侧用 `TP4 × DP4` 占满 16 卡，是沿用现场已经跑通的配法，换镜像时不连带动 P 侧参数。Ubuntu 构建的 launcher 认 `--pcp-size`，官方示例走 `TP1 × PCP4 × DP4`（序列并行，长 prompt 更省显存）；要切的话改 `PREFILL_TP=1` / `PREFILL_PCP=4` 两行，connector 的 `tp_size` 会自动跟着变，P/D 两侧一起重启即可。
 
 每个形态目录里还有一张速查卡（`single/README.md` 等），现场照着那个走；下面这些是讲为什么这么配的。
 
@@ -39,9 +39,9 @@ P 侧用 TP4 而不是 PCP4，是被镜像决定的：openEuler 构建的 launch
 内网没有外网，脚本不会下载东西，镜像和权重先搬进去。
 
 ```bash
-# 镜像：有网的机器导出，拷过去，每台导入（注意 tag 带 -openeuler）
-docker save quay.io/ascend/vllm-ascend:v0.30.0-a3-openeuler -o vllm-ascend-v0.30.0-a3-openeuler.tar
-docker load -i vllm-ascend-v0.30.0-a3-openeuler.tar
+# 镜像：有网的机器导出，拷过去，每台导入（Ubuntu 构建的 tag 不带后缀）
+docker save quay.io/ascend/vllm-ascend:v0.30.0-a3 -o vllm-ascend-v0.30.0-a3.tar
+docker load -i vllm-ascend-v0.30.0-a3.tar
 docker images | grep vllm-ascend
 
 # 权重：预下载到宿主机，只读挂进容器
@@ -56,7 +56,7 @@ ls /data/weights/DeepSeek-V4.1-Flash-1017-w4a8/config.json
 
 ```bash
 MODEL_PATH="/data/weights/DeepSeek-V4.1-Flash-1017-w4a8"
-IMAGE="quay.io/ascend/vllm-ascend:v0.30.0-a3-openeuler"
+IMAGE="quay.io/ascend/vllm-ascend:v0.30.0-a3"
 NIC_NAME="eth0"          # 业务口，不是管理口
 ```
 
@@ -271,7 +271,7 @@ docker inspect dsv41-3p2d-decode --format '{{range .Config.Env}}{{println .}}{{e
 传输这一层要三样东西：一个跑着的 `mooncake_master`、每台一份 `mooncake.json`、以及指向它的 `MOONCAKE_CONFIG_PATH`。脚本把中间那步接了：
 
 ```bash
-KV_POOL="on"
+KV_STORE="on"
 MOONCAKE_MASTER=""             # 留空取 P 组第一台 + :50099
 MOONCAKE_SEGMENT="2GB"         # 每个引擎贡献的段
 MOONCAKE_BUFFER="1GB"          # 每个引擎的本地收发缓冲
@@ -349,7 +349,7 @@ P 和 D 不一样的：
 | `gpu-memory-utilization` | 0.9 | 0.95 |
 | 调度 | 默认 | `--async-scheduling` |
 | 前缀缓存 | `--enable-prefix-caching` | `--no-enable-prefix-caching` |
-| SWA 重放 | 不传（这个镜像不支持） | 不传 |
+| SWA 重放 | 不传（模板没启用，Ubuntu 构建支持） | 不传 |
 | 图模式 | `--enforce-eager` | `cudagraph_mode=FULL_DECODE_ONLY` |
 | `additional-config` | `fused_mc2=2`（MegaMoE），多流关 | 多流开，`recompute_scheduler_enable=true` |
 | `HCCL_BUFFSIZE` | 1024 | 4096 |
@@ -376,11 +376,11 @@ connector 的拓扑两侧必须一模一样，否则连接器初始化就失败�
 
 **KV 端口没放开，表现是挂住，不是报错。** `30000+rank` 和 `30100+rank` 那两段跨节点被拦的时候，请求一直等 KV 传输。看到"后端全绿、代理正常、请求 180 秒超时"，先查这两段（2P2D 是 40 个，3P2D 是 44 个）。
 
-**`unrecognized arguments: --pcp-size`。** 这个镜像（openEuler 构建）的 launcher 用法只到 `--vllm-start-port`，没有 PCP；vllm 也没有 `--prefill-context-parallel-size`。所以 P 侧靠 `TP4 × DP4` 占满 16 卡，`config.env` 里 `PREFILL_PCP=1`，模板在 PCP=1 时整条参数不传。`start.sh` 仍会先跑一次 `-h` 协商，换镜像时不用改脚本。
+**`unrecognized arguments: --pcp-size`。** 这是 openEuler 构建的症状：它的 launcher 用法只到 `--vllm-start-port`，没有 PCP，vllm 也没有 `--prefill-context-parallel-size`。本仓库现在用的是 Ubuntu 构建（认这两个参数），但 `config.env` 里 `PREFILL_PCP=1`，模板在 PCP=1 时整条参数不传，所以同一个模板两个构建都能跑。`start.sh` 还会先跑一次 `-h` 协商，换镜像时不用改脚本。
 
 如果照着旧文档把 PCP 设成 4，表现是 `npu-smi` 上每台只有 4 张卡有显存占用——不报错，但一半卡在闲置。看到这个先查 `PREFILL_TP`。
 
-**`unrecognized arguments: --no-swa-bounded-replay`。** 模板里的 vllm 参数是按较新的镜像写的，老版本的 vllm 不认 SWA 重放这两个开关，已经在 `run_p.sh` / `run_d.sh` 里去掉并留了注释。**这类问题的正确解法不是一个个试**——每个都要等半小时启动。`single/`、`pd-1p1d/`、`pd-2p2d/` 里有 `check-flags.sh` 能一次列全；`pd-3p2d-roce/` 是精简版没带，用 `docker run --rm $IMAGE vllm serve -h | grep -E "swa|pcp|engram|speculative"` 手查。
+**`unrecognized arguments: --no-swa-bounded-replay`。** 老版本 vllm（含 openEuler 构建）不认 SWA 重放这两个开关，模板里已经去掉并留了注释；Ubuntu 构建认，需要时再加。**这类问题的正确解法不是一个个试**——每个都要等半小时启动。`single/`、`pd-1p1d/`、`pd-2p2d/` 里有 `check-flags.sh` 能一次列全；`pd-3p2d-roce/` 是精简版没带，用 `docker run --rm $IMAGE vllm serve -h | grep -E "swa|pcp|engram|speculative"` 手查。
 
 **注册给传输引擎的内存把主机吃穿了。** `global_segment_size` 是按引擎给的，D 那台 16 个引擎，填 8GB 就是 128GB 一段。主机内存 OOM 的表现是进程凭空消失，`dmesg` 里能看到 `killed process`，没有 Python 栈。开之前先按「引擎数 ×（段 + 缓冲）」算一遍。
 

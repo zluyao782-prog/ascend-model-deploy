@@ -27,7 +27,7 @@ NPU 数 = TP × DP_LOCAL
 经验规则：
 
 - **Decode 侧**偏好大 DP + 小 TP：解码每步的通信量与 TP 强相关，TP 越大跨卡同步开销越明显。16 卡机常见 `TP1 × DP16`。
-- **Prefill 侧**要靠并行把长序列切开：长 prompt 的注意力计算最吃这一块。openEuler 构建没有 PCP，用 `TP4 × DP4`；官方构建可以 `TP1 × PCP4 × DP4`，序列并行对长 prompt 更友好，但需要镜像支持 `--pcp-size`。
+- **Prefill 侧**要靠并行把长序列切开：长 prompt 的注意力计算最吃这一块。本项目默认 `TP4 × DP4`（沿用现场跑通的配法）；Ubuntu 构建支持 `--pcp-size`，官方示例是 `TP1 × PCP4 × DP4`，序列并行对长 prompt 更友好，但等于换一套 P 侧参数，要重跑验证。
 - 模型单卡放不下时，TP 是必须的（权重分片），此时先满足"放得下"，再谈性能。
 
 ### gpu-memory-utilization

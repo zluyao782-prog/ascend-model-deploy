@@ -15,7 +15,7 @@
 
 connector 是 `prefill dp 12 / decode dp 32`，代理对外 12 + 32 = 44 个端点。
 
-P 侧是 `TP4 × DP4`，不是 PCP——这个镜像（openEuler 构建）没有 `--pcp-size`，只能靠 TP 占满 16 卡。
+P 侧是 `TP4 × DP4`，不是 PCP——沿用现场跑通的配法。镜像（Ubuntu 构建）其实支持 `--pcp-size`，官方示例是 `TP1 × PCP4 × DP4`，要切再改。
 
 ## 改哪几项
 
@@ -153,4 +153,4 @@ curl --noproxy '*' http://127.0.0.1:1999/v1/chat/completions -H 'Content-Type: a
 - **后端全绿、请求 180 秒超时** → KV 端口没放开，或两侧 connector 不一致。看 `run_p.sh` / `run_d.sh` 里 `kv_connector_extra_config` 的 `dp_size` / `tp_size`。
 - **进程凭空消失，`dmesg` 里有 `killed process`** → 注册给传输引擎的内存给多了，降 `MOONCAKE_SEGMENT`。
 - **报「镜像里没有 launch_online_dp.py」** → 路径不对，用 `docker run --rm $IMAGE find / -name launch_online_dp.py` 查出来填 `IMAGE_DIR`。
-- **报 `unrecognized arguments: --pcp-size`** → 有人把 `PREFILL_PCP` 改成大于 1 了，这个镜像不认。
+- **报 `unrecognized arguments: --pcp-size`** → 镜像换成了 openEuler 构建（它不认 PCP），或者 launcher 是旧版。Ubuntu 构建 + `PREFILL_PCP=1` 时这参数根本不传，不会报。

@@ -29,9 +29,9 @@ esac
 CTR="$CONTAINER_NAME-$ROLE"
 
 # 官方脚本随镜像分发，不落仓库（避免版本漂移）。
-# 默认路径是 openEuler 构建的位置；换镜像版本报「找不到」时，把 find 出来的目录
-# 填进 config.env 的 IMAGE_DIR（单机不走这里，只在 PD 用）。
-IMAGE_DIR="${IMAGE_DIR:-/vllm-workspace/vllm-ascend/examples/external_online_dp}"
+# 默认路径是 Ubuntu（官方）构建的位置，openEuler 构建在 external_online_dp；
+# 路径对不上时下面会自动去镜像里搜，不用先改配置。
+IMAGE_DIR="${IMAGE_DIR:-/vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1}"
 LAUNCHER="$IMAGE_DIR/launch_online_dp.py"
 PROXY="$IMAGE_DIR/load_balance_proxy_server_example.py"
 
@@ -39,7 +39,7 @@ PROXY="$IMAGE_DIR/load_balance_proxy_server_example.py"
 # 内网没有外网：镜像必须已经导入，否则 docker run 会尝试 pull 然后报网络错误
 docker image inspect "$IMAGE" >/dev/null 2>&1 || {
     echo "本机没有镜像：$IMAGE"
-    echo "先导入镜像包： docker load -i vllm-ascend-v0.30.0-a3-openeuler.tar"
+    echo "先导入镜像包： docker load -i vllm-ascend-v0.30.0-a3.tar"
     echo "本机已有的 vllm-ascend 镜像（tag 不一样就改 config.env 的 IMAGE）："
     docker images --format '    {{.Repository}}:{{.Tag}}' 2>/dev/null | grep vllm-ascend \
         || echo "    （本机没有 vllm-ascend 镜像）"
@@ -51,17 +51,23 @@ if [ "$ROLE" = "proxy" ]; then
 else
     WANT="$LAUNCHER"
 fi
-docker run --rm "$IMAGE" bash -c "test -f '$WANT'" 2>/dev/null || {
-    echo "镜像里找不到 $WANT"
-    echo
-    echo "先手工跑这两条，分清是路径变了还是文件根本不在："
-    echo "    docker run --rm $IMAGE find / -name $(basename "$WANT")"
-    echo "    docker run --rm $IMAGE bash -c \"test -f '$WANT'; echo 退出码=\$?\""
-    echo
-    echo "查到目录后填进 config.env，不用改脚本："
-    echo "    IMAGE_DIR=/实际/所在/目录"
-    exit 1
-}
+
+# 换构建时 examples 目录会变（Ubuntu 在 disaggregated_prefill_v1、openEuler 在
+# external_online_dp），这里不猜：找不到就去镜像里搜，搜到直接用
+if ! docker run --rm "$IMAGE" bash -c "test -f '$WANT'" >/dev/null 2>&1; then
+    echo "配置的路径里没有 $WANT，去镜像里搜一遍…"
+    FOUND=$(docker run --rm "$IMAGE" bash -c "find / -name $(basename "$WANT") 2>/dev/null | head -1" || true)
+    if [ -z "$FOUND" ]; then
+        echo "镜像里没有 $(basename "$WANT")：这个镜像可能不带 PD 示例。"
+        echo "确认镜像对不对： docker images | grep vllm-ascend"
+        exit 1
+    fi
+    IMAGE_DIR=$(dirname "$FOUND")
+    LAUNCHER="$IMAGE_DIR/launch_online_dp.py"
+    PROXY="$IMAGE_DIR/load_balance_proxy_server_example.py"
+    echo "改用镜像里实际的路径：$IMAGE_DIR"
+    echo "（想固定下来就写进 config.env 的 IMAGE_DIR）"
+fi
 
 MY_IP=$(ip -4 -o addr show "$NIC_NAME" 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
 [ -n "$MY_IP" ] || {

@@ -51,14 +51,14 @@ bash stop.sh
 | 长 prompt、短输出 | 3 台 | 1 台 |
 | 单机放得下 | 不拆，直接用 `single/` | |
 
-**换镜像或首次部署，先跑 `bash check-flags.sh`。** 模板里的参数是按当前镜像（openEuler 构建）能认的写的——SWA 两个开关和 PCP 参数都已经不传。换 tag 后仍有 `unrecognized arguments` 的话，靠这个脚本一次列全，别靠启动日志一个个试（每次要等引擎堆半小时）。
+**换镜像或首次部署，先跑 `bash check-flags.sh`。** 模板里的参数是按当前镜像（Ubuntu 官方构建）能认的写的——SWA 两个开关和 PCP 参数都没有启用。换 tag 后仍有 `unrecognized arguments` 的话，靠这个脚本一次列全，别靠启动日志一个个试（每次要等引擎堆半小时）。
 
-**这个镜像没有 PCP。** launcher 的用法只到 `--vllm-start-port`（7 个位置参数），vllm 也没有 `--prefill-context-parallel-size`。所以 P 侧靠 `TP4 × DP4` 占满 16 卡，`PREFILL_PCP` 保持 1；模板在 PCP=1 时整条参数不传，`start.sh` 仍会先跑一次 `-h` 协商，换镜像不用改脚本。
+**P 侧当前用 `TP4 × DP4`，PCP 不启用。** 镜像本身支持 `--pcp-size`（launcher 给模板传 8 个位置参数，第 8 个是 PCP），官方示例是 `TP1 × PCP4 × DP4`；本仓库保持 TP4 是为了和现场已验证的配法一致。模板在 `PREFILL_PCP=1` 时整条 PCP 参数不传，所以 Ubuntu 和 openEuler 两个构建都能跑同一份模板。要切 PCP 就改 `PREFILL_TP=1` / `PREFILL_PCP=4`，connector 的 `tp_size` 会跟着变，P/D 两侧一起重启。
 
 扩缩容只改节点列表和 `*_DP_LOCAL`：**每台的引擎配比不变**，所以 `run_p.sh` / `run_d.sh` 一个字都不用动，connector 里的 `dp_size` 也是 `config.env` 算出来的。
 
 - **Decode 偏好大 DP + 小 TP**：解码每步通信量与 TP 强相关，`TP1 × DP16` 是 16 卡机的常态。
-- **Prefill 靠并行把长序列切开**：这个镜像没有 PCP，用 `TP4 × DP4`；官方构建可 `TP1 × PCP4 × DP4`。
+- **Prefill 靠并行把长序列切开**：本项目默认 `TP4 × DP4`（跑通的配法）；镜像支持 PCP，官方示例 `TP1 × PCP4 × DP4`。
 
 ## 1.5 rank 组网（A3 走 RoCE）
 
@@ -122,13 +122,13 @@ KV 端口被拦的表现是**请求挂住到超时，不是报错**。
 
 ## 3. 官方脚本：从镜像里执行，不落仓库
 
-`launch_online_dp.py` 与 `load_balance_proxy_server_example.py` 随镜像分发，`start.sh` 直接执行镜像内路径。openEuler 构建在 `external_online_dp/`，官方构建在 `disaggregated_prefill_v1/`——**不要按 tag 猜**，路径是 `config.env` 的 `IMAGE_DIR`：
+`launch_online_dp.py` 与 `load_balance_proxy_server_example.py` 随镜像分发，`start.sh` 直接执行镜像内路径。Ubuntu 构建在 `disaggregated_prefill_v1/`，openEuler 构建在 `external_online_dp/`——**不要按 tag 猜**，路径是 `config.env` 的 `IMAGE_DIR`：
 
 ```
-/vllm-workspace/vllm-ascend/examples/external_online_dp/
+/vllm-workspace/vllm-ascend/examples/disaggregated_prefill_v1/
 ```
 
-启动前会 `docker run --rm "$IMAGE" test -f` 确认存在。换镜像版本后路径变了，它会明确提示并给出 `find` 命令；查到目录填进 `config.env` 的 `IMAGE_DIR` 即可，不用改脚本——**不要把它复制进仓库**，抄进来就会随镜像漂移。
+启动前会 `docker run --rm "$IMAGE" test -f` 确认存在。路径不对时脚本会自己在镜像里 `find` 一遍，搜到就用并把实际路径打出来；想固定下来填进 `config.env` 的 `IMAGE_DIR` 即可——**不要把它复制进仓库**，抄进来就会随镜像漂移。
 
 ## 4. 启动顺序：D 全组 → P 全组 → Proxy（不可颠倒）
 

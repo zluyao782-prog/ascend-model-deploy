@@ -2,7 +2,8 @@
 # =============================================================================
 # 单个 Decode 引擎的启动命令
 #
-# 由镜像里的 launch_online_dp.py 调用，固定传 7 个位置参数（顺序不能改）：
+# 由镜像里的 launch_online_dp.py 调用，位置参数顺序不能改（Ubuntu 构建传 8 个，
+# 第 8 个是 PCP；openEuler 构建只传 7 个。D 侧 PCP 恒为 1，这里用不到）：
 #   $1 本引擎用的卡号（ASCEND_RT_VISIBLE_DEVICES）   $2 端口
 #   $3 --data-parallel-size      $4 --data-parallel-rank
 #   $5 --data-parallel-address   $6 --data-parallel-rpc-port
