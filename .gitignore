@@ -21,3 +21,10 @@ __pycache__/
 
 # 本地 Agent 工作区（记忆、会话数据，仅本机使用）
 .workbuddy/
+
+# aisbench 压测工具运行产物（合成数据集种子 GSM8K.jsonl 是要进库的，别误伤）
+outputs/
+benchmark/aisbench_auto_tools_prefix/picked_ids.txt
+benchmark/aisbench_auto_tools_prefix/aisbench_result.csv
+benchmark/aisbench_auto_tools_prefix/aisbench*.log
+benchmark/aisbench_auto_tools_prefix/synthetic_dsv4/

@@ -9,7 +9,7 @@
 三样东西，缺一样现场就起不来：
 
 - **硬件**：Atlas 800 A3，每台 16 张 64G 逻辑设备。A2 不行，镜像 tag 是另一套。
-- **镜像**：`quay.io/ascend/vllm-ascend:v0.30.0-a3-openeuler`，内网提前 `docker load`。注意这个 tag 带 `-openeuler`——它和 quay.io 上同名的 `v0.30.0-a3` 是两个构建，examples 在 `external_online_dp/`（不是 `disaggregated_prefill_v1/`），没有 `--pcp-size`，SWA 重放那两个开关也不认。按同名版本号去猜，会连撞三个错。
+- **镜像**：`quay.io/ascend/vllm-ascend:v0.30.0-a3`（quay.io 官方 Ubuntu 构建，tag 不带后缀），内网提前 `docker load`。同一个版本号下还有个 `-openeuler` 构建：examples 在 `external_online_dp/`（不是 `disaggregated_prefill_v1/`），没有 `--pcp-size`，SWA 重放开关也不认。**本项目一律用 Ubuntu 构建**，别把两个构建的 tag 混着用。
 - **权重**：`DeepSeek-V4.1-Flash-1017-w4a8`，ModelScope 预下载到宿主机，多机必须是同一绝对路径。
 
 差异明细和换镜像时要改什么，见 [v0.30.0-a3/README.md](v0.30.0-a3/README.md)。
@@ -19,17 +19,24 @@
 ```
 ascend-model-deploy/
 ├── _shared/        上现场前的体检和证据采集（可选，不参与部署）
-├── docs/           通用知识：预检、调优、排错、接新模型
+├── docs/           通用知识：预检、调优、排错、接新模型、学习路线
 ├── skills/         给 Agent 用的流程封装，只有判断和约束，不含实现
-└── v0.30.0-a3/     vLLM Ascend 0.30.0，A3，openEuler 构建
-    ├── README.md
+├── benchmark/      压测与精度：内嵌 aisbench 前缀压测工具 + 各环境一键脚本、基线记录
+├── v0.30.0-a3/     vLLM Ascend 0.30.0，A3，Ubuntu 官方构建
+│   ├── README.md
+│   └── DeepSeek-V4.1-Flash/
+│       ├── README.md
+│       ├── single/   config.env  serve.sh  start.sh  check.sh  stop.sh
+│       ├── pd-1p1d/  config.env  start.sh  run_p.sh  run_d.sh  check.sh  stop.sh
+│       ├── pd-2p2d/  config.env  start.sh  run_p.sh  run_d.sh  check.sh  stop.sh
+│       └── pd-3p2d-roce/  config.env  start.sh  run_p.sh  run_d.sh  stop.sh
+│                           ^ 精简版（四个脚本）；**RoCE 组网，不是灵衢**（目录名带 roce）
+└── v0.32.0rc1-a3/  vLLM Ascend 0.32.0rc1，A3，Ubuntu 构建（KV Cache Pool 实测现场）
     └── DeepSeek-V4.1-Flash/
-        ├── README.md
-        ├── single/   config.env  serve.sh  start.sh  check.sh  stop.sh
-        ├── pd-1p1d/  config.env  start.sh  run_p.sh  run_d.sh  check.sh  stop.sh
-        ├── pd-2p2d/  config.env  start.sh  run_p.sh  run_d.sh  check.sh  stop.sh
-        └── pd-3p2d-roce/  config.env  start.sh  run_p.sh  run_d.sh  stop.sh
-                            ^ 精简版（四个脚本）；**RoCE 组网，不是灵衢**（目录名带 roce）
+        └── pd-1p1d-pool/  run_p.sh  run_d.sh  mooncake.json  mooncake_d.json
+                            start_master.sh  RESTART.md  BASELINE.md
+                            ^ **Mooncake KV Cache Pool 实测版**（pool 工具配置修正而来，
+                              非官方模板直出；与 0.30 版的差异都写在脚本头注释里）
 ```
 
 每个形态目录里还有一张 `README.md` 现场速查卡——改哪几项、怎么起、怎么验、防火墙放哪些端口。整包拷到现场时照着那张走就行，不用回头翻上级目录。
@@ -41,7 +48,7 @@ ascend-model-deploy/
 | 目录 | 官方参考 | 要注意的地方 |
 |---|---|---|
 | `single/` | 官方「单节点共置部署」 | 单机内 P/D 同进程共置，不是分离。不需要 KV 传输，不需要 RoCE |
-| `pd-<P>p<D>/` | `examples/external_online_dp/` | P、D 各自独立 dp/tp/pcp；走 Mooncake；proxy 端点列表长度必须等于 P+D 的实例数 |
+| `pd-<P>p<D>/` | `examples/disaggregated_prefill_v1/` | P、D 各自独立 dp/tp/pcp；走 Mooncake；proxy 端点列表长度必须等于 P+D 的实例数 |
 | `pd-colocated/`（如果要加） | 同 PD | 单机内分卡组，端口段不能重叠，`gpu-memory-utilization` 按卡算 |
 
 `pd-1p1d/`（2 台）、`pd-2p2d/`（4 台）、`pd-3p2d-roce/`（5 台）现在都有。每台的引擎配比是一样的（P 一台 4 引擎 × TP4，D 一台 16 引擎 × TP1），只有节点数和 P/D 各几台不同，所以扩缩容只改 `config.env` 的节点列表和 `*_DP_LOCAL`。每个目录里的速查卡也是按各自拓扑写的。
@@ -61,13 +68,13 @@ ascend-model-deploy/
 镜像在有网的机器上导出，拷过去：
 
 ```bash
-docker save quay.io/ascend/vllm-ascend:v0.30.0-a3-openeuler -o vllm-ascend-v0.30.0-a3-openeuler.tar
+docker save quay.io/ascend/vllm-ascend:v0.30.0-a3 -o vllm-ascend-v0.30.0-a3.tar
 ```
 
 每台现场机器导入：
 
 ```bash
-docker load -i vllm-ascend-v0.30.0-a3-openeuler.tar
+docker load -i vllm-ascend-v0.30.0-a3.tar
 docker images | grep vllm-ascend
 ```
 
@@ -205,6 +212,7 @@ cp -r v0.30.0-a3 v0.28.0-a2
 | [04 关键参数与调优](docs/04-tuning.md) | TP/DP 怎么算、参数之间怎么互相影响 |
 | [05 排错手册](docs/05-troubleshooting.md) | 按现象分流 |
 | [06 新模型接入清单](docs/06-model-onboarding.md) | 换模型前过一遍 |
+| [07 学习路线（深度方向）](docs/07-learning-roadmap.md) | AI Infra 方向的阶段性路线和练手课题 |
 
 ## Skills
 
